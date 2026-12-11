@@ -1111,7 +1111,7 @@ function ecranRequete() {
     if (cb.checked) { RQ.conds.set(i, { op: '=', val: rqType(CHAMPS[i]) === 'case' ? 'oui' : '' }); d.style.display = 'flex'; const v = d.querySelector('.rqVal'); if (v.tagName === 'INPUT' && v.type === 'text') v.focus(); }
     else { RQ.conds.delete(i); d.style.display = 'none'; }
   });
-  $('#rqRetour').onclick = () => choisirAnnee(E.annee);
+  $('#rqRetour').onclick = () => { RQ.conds.clear(); RQ.lien = 'ET'; choisirAnnee(E.annee); };   // sortie de l'option : requetes effacees
   $('#rqLancer').onclick = () => { lire(); if (!RQ.conds.size) { $('#rqMsg').textContent = 'Cochez au moins un champ.'; return; } resultatsRequete(); };
   majBarre(); scrollTo(0, 0);
 }
@@ -1147,7 +1147,7 @@ function resultatsRequete() {
   };
   majBarre(); scrollTo(0, 0);
 }
-$('#btnRequete').onclick = ecranRequete;
+$('#btnRequete').onclick = () => { RQ.conds.clear(); RQ.lien = 'ET'; ecranRequete(); };   // entree par le menu : on repart de zero
 
 
 /* ---------- Concours d'Obeissance 2027 (calendrier CUN-CBG, tire de la base concours_obeissance_2027.db) */
