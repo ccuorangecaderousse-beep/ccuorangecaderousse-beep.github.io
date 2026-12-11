@@ -315,6 +315,93 @@ function chequesLignes(r) {
   if (!l.length) return [L('Chèques', '')];
   return l.map((c, k) => L('Chèque' + (l.length > 1 ? ' ' + (k + 1) + '/' + l.length : ''), chequeTexte(c)) + (c.titulaire && norm(c.titulaire) !== norm((txt(r, 1) + ' ' + txt(r, 2)).trim()) ? `<div class="petit" style="padding:0 14px 6px;color:var(--gris)">Titulaire du compte : ${esc(c.titulaire)}</div>` : ''));
 }
+
+/* ---------- Cheques : fenetre de la fiche + liste des paiements par cheque (lecture seule) */
+const chqNum = v => { const n = parseFloat(String(v == null ? '' : v).replace(/\s/g, '').replace(',', '.')); return isNaN(n) ? 0 : n; };
+function fenetreCheques(r) {
+  const l = chequesDe(r), prop = (txt(r, 1) + ' ' + txt(r, 2)).trim();
+  const f = document.createElement('div'); f.id = 'fenChq';
+  f.style.cssText = 'position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center';
+  const cartes = l.length ? l.map((c, k) => `<div class="carte" style="margin:0 0 8px"><h2>Chèque ${k + 1}${l.length > 1 ? ' / ' + l.length : ''}</h2>
+      ${L('Date du chèque', dateFr(c.date_cheque))}${L('Banque', c.banque)}${L('Titulaire du compte', c.titulaire || prop)}${L('N° du chèque', c.numero)}${L('Date d’encaissement', dateFr(c.date_encaissement || c.date_cheque))}${L('Montant', c.montant !== '' && c.montant != null ? chqEuros(chqNum(c.montant)) : '')}</div>`).join('')
+    : '<div class="carte"><div class="ligne" style="display:block">Aucun chèque enregistré pour cette fiche (copie ancienne : sur le PC, installez la mise à jour de GESTION puis cliquez sur Sauvegarde).</div></div>';
+  const tot = l.reduce((a, c) => a + chqNum(c.montant), 0);
+  f.innerHTML = `<div style="background:#fff;width:100%;max-width:560px;max-height:90vh;overflow:auto;border-radius:16px 16px 0 0;padding:14px">
+    <div class="titre-fiche" style="margin-bottom:8px"><div class="nom">Chèques — ${esc(prop)}</div>${l.length ? `<div class="chien petit">${l.length} chèque(s) — total ${chqEuros(tot)}</div>` : ''}</div>
+    ${cartes}<button class="btn" type="button" id="chqRetour" style="width:100%;margin-top:6px">◄ Retour</button></div>`;
+  document.body.appendChild(f);
+  f.onclick = ev => { if (ev.target === f) f.remove(); };
+  $('#chqRetour').onclick = () => f.remove();
+}
+const CHQ = { debut: '', fin: '', selon: 'date_encaissement' };
+function chqListe() {
+  const rows = [];
+  if (!E.chq) return null;
+  E.tout.forEach(r => {
+    const l = E.chq.get(r.id) || []; if (!l.length) return;
+    const prop = (txt(r, 1) + ' ' + txt(r, 2)).trim();
+    l.forEach(c => {
+      const dc = c.date_cheque || '', de = c.date_encaissement || dc, ref = CHQ.selon === 'date_cheque' ? dc : de;
+      if (!ref) return;
+      if (CHQ.debut && ref < CHQ.debut) return;
+      if (CHQ.fin && ref > CHQ.fin) return;
+      const tit = String(c.titulaire || '').trim() || prop;
+      rows.push({ prop, tit, diff: norm(tit) !== norm(prop), banque: c.banque || '', dc, de, num: c.numero || '', m: chqNum(c.montant), nb: l.length, ref });
+    });
+  });
+  rows.sort((a, b) => a.ref.localeCompare(b.ref) || a.tit.localeCompare(b.tit, 'fr'));
+  return rows;
+}
+function chqTexteListe(rows) {
+  const ln = ['LISTE DES PAIEMENTS PAR CHÈQUE', 'Période (' + (CHQ.selon === 'date_cheque' ? 'date du chèque' : 'date d’encaissement') + ') : du ' + (dateFr(CHQ.debut) || '…') + ' au ' + (dateFr(CHQ.fin) || '…'), ''];
+  rows.forEach(x => { ln.push(x.tit + (x.diff ? ' (propriétaire : ' + x.prop + ')' : '')); ln.push('   ' + [x.banque, 'chèque du ' + dateFr(x.dc), x.nb > 1 || x.de !== x.dc ? 'encaissement le ' + dateFr(x.de) : '', 'n° ' + x.num, chqEuros(x.m)].filter(Boolean).join(' — ')); });
+  ln.push('', rows.length + ' chèque(s) — total ' + chqEuros(rows.reduce((a, x) => a + x.m, 0)));
+  return ln.join('\n');
+}
+function ecranPaiementsCheques() {
+  E.vue = 'chq_liste'; E.depuisReq = false;
+  $('#barre').classList.add('cache'); $('#formRech').classList.add('cache'); fermerChamps();
+  if (!CHQ.debut && !CHQ.fin) { const a = E.annee || new Date().getFullYear(); CHQ.debut = a + '-01-01'; CHQ.fin = a + '-12-31'; }
+  const inp = 'font-size:16px;border:1px solid #c9d3dd;border-radius:10px;padding:9px;background:#fff;box-sizing:border-box;width:100%';
+  $('#corps').innerHTML = `<div class="titre-fiche"><div class="nom">💶 Liste des paiements par chèque</div></div>
+    <div class="carte"><div class="ligne" style="display:block">
+      <div style="display:flex;gap:8px"><label style="flex:1;font-size:14px">Du<input id="cqD" type="date" value="${esc(CHQ.debut)}" style="${inp}"></label><label style="flex:1;font-size:14px">Au<input id="cqF" type="date" value="${esc(CHQ.fin)}" style="${inp}"></label></div>
+      <label style="display:block;font-size:14px;margin-top:8px">Filtrer selon<select id="cqS" style="${inp}"><option value="date_encaissement">la date d’encaissement (échéance)</option><option value="date_cheque">la date du chèque</option></select></label></div></div>
+    <div id="cqRes"></div>
+    <div style="display:flex;gap:6px;margin:10px 0"><button class="btn" type="button" id="cqImp" style="flex:1">Imprimer</button><button class="btn" type="button" id="cqMail" style="flex:1">Envoi par mail</button></div>
+    <div class="info petit" id="cqMsg" style="margin:4px 0 10px"></div>
+    <button class="btn" type="button" id="cqRet" style="width:100%;background:var(--clair);color:var(--bleu)">◄ Retour</button>`;
+  $('#cqS').value = CHQ.selon;
+  let rows = [];
+  const afficher = () => {
+    CHQ.debut = $('#cqD').value; CHQ.fin = $('#cqF').value; CHQ.selon = $('#cqS').value;
+    const l = chqListe();
+    if (l === null) { rows = []; $('#cqRes').innerHTML = '<div class="carte"><div class="ligne" style="display:block">Les chèques ne sont pas dans cette copie de la base. Sur le PC : installez la mise à jour de GESTION puis cliquez sur <b>Sauvegarde</b>.</div></div>'; return; }
+    rows = l;
+    const tot = rows.reduce((a, x) => a + x.m, 0);
+    $('#cqRes').innerHTML = rows.length ? `<div class="carte"><h2>${rows.length} chèque(s) — total ${chqEuros(tot)}</h2>` + rows.map(x => `<div class="ligne" style="display:block"><b>${esc(x.tit)}</b>${x.diff ? `<div class="petit">${esc(x.prop)}</div>` : ''}
+        <div class="petit">${esc([x.banque, 'chèque du ' + dateFr(x.dc), x.nb > 1 || x.de !== x.dc ? 'encaissement le ' + dateFr(x.de) : '', 'n° ' + x.num].filter(Boolean).join(' — '))} — <b>${chqEuros(x.m)}</b></div></div>`).join('') + '</div>'
+      : '<div class="carte"><div class="ligne" style="display:block">Aucun chèque sur cette période.</div></div>';
+  };
+  ['cqD', 'cqF', 'cqS'].forEach(i => { $('#' + i).onchange = afficher; });
+  $('#cqImp').onclick = async () => {
+    if (!rows.length) { $('#cqMsg').textContent = 'Rien à imprimer.'; return; }
+    const blob = listePDF('Liste des paiements par chèque', 'Période (' + (CHQ.selon === 'date_cheque' ? 'date du chèque' : 'date d’encaissement') + ') : du ' + (dateFr(CHQ.debut) || '…') + ' au ' + (dateFr(CHQ.fin) || '…') + ' - ' + rows.length + ' chèque(s) - total ' + chqEuros(rows.reduce((a, x) => a + x.m, 0)),
+      ['Nom', 'Banque', 'Date du chèque', 'Encaissement', 'N° du chèque', 'Montant'], rows.map(x => [x.tit + (x.diff ? ' (propriétaire : ' + x.prop + ')' : ''), x.banque, dateFr(x.dc), dateFr(x.de), x.num, chqEuros(x.m)]));
+    await enregistrerPDF(blob, 'Paiements par cheque ' + (CHQ.debut || '') + ' ' + (CHQ.fin || '') + '.pdf', $('#cqMsg'));
+  };
+  $('#cqMail').onclick = async () => {
+    if (!rows.length) { $('#cqMsg').textContent = 'Rien à envoyer.'; return; }
+    const corps = chqTexteListe(rows), su = 'Liste des paiements par chèque du ' + dateFr(CHQ.debut) + ' au ' + dateFr(CHQ.fin);
+    const base = 'https://mail.google.com/mail/?authuser=' + encodeURIComponent('ccu.orange.caderousse@gmail.com') + '&view=cm&fs=1&su=' + encodeURIComponent(su);
+    const long = (base + '&body=' + encodeURIComponent(corps)).length > 7000;
+    if (long) { try { await navigator.clipboard.writeText(corps); $('#cqMsg').textContent = 'Liste trop longue pour le lien : elle est copiée, collez-la dans le message.'; } catch (e) { $('#cqMsg').textContent = 'Liste trop longue : réduisez la période.'; } }
+    else $('#cqMsg').textContent = 'Gmail s’ouvre avec la liste dans le message : indiquez le destinataire.';
+    window.open(long ? base : base + '&body=' + encodeURIComponent(corps), '_blank', 'noopener');
+  };
+  $('#cqRet').onclick = () => choisirAnnee(E.annee);
+  afficher(); scrollTo(0, 0);
+}
 function carte(titre, lignes) { return `<div class="carte"><h2>${titre}</h2>${lignes.join('')}</div>`; }
 function afficherFiche(k) {
   if (k < 0 || k >= E.lignes.length) return;
@@ -331,7 +418,7 @@ function afficherFiche(k) {
   h += carte('DISCIPLINE', [L('Disciplines', disc.join(', ')), L('Grade / classe', t(42)), L('CSAU', oui(43) ? 'oui' : '')].concat(oui(43) ? [L('Date CSAU', t(44))] : []));
   h += carte('ASSURANCE', [L('Nom assureur', t(29)), L('Attestation', t(30))]);
   h += carte('RÈGLEMENT', [L('Adhésion', t(31)), L('Cotisation annuelle', t(32)), L('Montant', t(38)), L('Date', t(33)), L('Date renouvellement', dateFr(ren), aJour(ren) ? '' : 'rougev'),
-    L('Mode', oui(39) ? 'Chèque' : oui(40) ? 'Virement' : '')].concat(oui(39) ? chequesLignes(r) : []).concat(oui(40) ? [ligneCompta(r)] : []));
+    oui(39) ? `<div class="ligne"><span class="l">Mode</span><span class="v"><button type="button" class="btn" id="btnChq" style="padding:6px 14px;background:var(--clair);color:var(--bleu)">Chèque (${chequesDe(r).length || '—'}) ▸</button></span></div>` : L('Mode', oui(40) ? 'Virement' : '')].concat(oui(40) ? [ligneCompta(r)] : []));
   if (String(r.c45 || '').trim()) h += carte('REMARQUES (ANCIEN FICHIER)', [`<div class="ligne"><span class="v" style="text-align:left">${esc(r.c45)}</span></div>`]);
   h += `<div class="info"><button class="lien" id="btnListe">Voir la liste des adhérents ${E.annee}</button></div>`;
   if (E.depuisReq) h = `<button class="btn" type="button" id="btnRetReq" style="width:100%;margin-bottom:10px;background:var(--clair);color:var(--bleu)">◄ Retour aux résultats de la requête</button>` + h;
@@ -339,6 +426,7 @@ function afficherFiche(k) {
   if ($('#btnRetReq')) $('#btnRetReq').onclick = () => resultatsRequete();
   $('#btnImprimer').onclick = () => imprimerFiche($('#btnImprimer'));
   $('#btnConcours').onclick = () => afficherConcours(k);
+  if ($('#btnChq')) $('#btnChq').onclick = () => fenetreCheques(r);
   const vc = $('#valCompta'); if (vc) vc.onchange = () => changerCompta(r, vc.checked);
   $('#btnListe').onclick = () => afficherListe(E.lignes, `${nbAdh(E.lignes)} adhérent(s) en ${E.annee} (${E.lignes.length} fiches)`);
   majBarre();
@@ -1460,7 +1548,7 @@ $('#btnMenu').onclick = ev => {
   ev.stopPropagation();
   if ($('#menuTel')) return fermerMenuTel();
   const m = document.createElement('div'); m.id = 'menuTel'; m.setAttribute('role', 'menu');
-  [['📁 Documents', 'btnDocs'], ['€ Validation virement', 'btnCompta'], ['📣 Appel de cotisation', 'btnMoisProch'], ['🔔 Relance cotisation', 'btnRelance'], ['🔎 Requête', 'btnRequete'], ['🏅 Concours d’Obéissance', 'btnConcoursOb'], ['🏃 Concours Agility-Hoopers', null, () => ecranCalAH(true)], ['⚙️ Adresse du script Google', null, () => ecranScriptGoogle()]].forEach(([t, id, fn]) => {
+  [['📁 Documents', 'btnDocs'], ['€ Validation virement', 'btnCompta'], ['📣 Appel de cotisation', 'btnMoisProch'], ['🔔 Relance cotisation', 'btnRelance'], ['🔎 Requête', 'btnRequete'], ['💶 Liste des paiements par chèque', null, () => ecranPaiementsCheques()], ['🏅 Concours d’Obéissance', 'btnConcoursOb'], ['🏃 Concours Agility-Hoopers', null, () => ecranCalAH(true)], ['⚙️ Adresse du script Google', null, () => ecranScriptGoogle()]].forEach(([t, id, fn]) => {
     const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.textContent = t;
     b.onclick = () => { fermerMenuTel(); if (!E.lignes || !E.tout) return; if (fn) fn(); else $('#' + id).click(); };
     m.appendChild(b);
