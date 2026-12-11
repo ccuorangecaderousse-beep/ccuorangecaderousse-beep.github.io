@@ -285,7 +285,7 @@ function choisirAnnee(an) {
 
 /* ---------- vues */
 function afficherListe(l, titre, valeurChamp = null) {
-  E.vue = 'liste';
+  E.vue = 'liste'; E.depuisReq = false;
   const quand = E.quand ? new Date(E.quand).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '';
   $('#corps').innerHTML = `<div class="info">${esc(titre)}</div>` + (l.length ? `<div class="liste">${l.map(r =>
     `<div class="it ${aJour(E.renouv.get(cleM(r))) ? '' : 'rouge'}" data-id="${r.id}"><div style="flex:1;min-width:0"><div class="n" style="display:flex;justify-content:space-between;align-items:baseline;gap:10px"><span>${esc((txt(r, 1) + ' ' + txt(r, 2)).trim())}</span>${valeurChamp ? `<span style="font-weight:600;color:var(--bleu);text-align:right">${esc(valeurChamp(r))}</span>` : ''}</div><div class="c">${esc(txt(r, 14))}${txt(r, 16) ? ' · ' + esc(txt(r, 16)) : ''}${E.filtreMois && txt(r, 33) ? ' · Règlement ' + esc(txt(r, 33)) : ''}</div></div></div>`).join('')}</div>` : '') +
@@ -316,7 +316,9 @@ function afficherFiche(k) {
     L('Mode', oui(39) ? 'Chèque' : oui(40) ? 'Virement' : '')].concat(oui(39) ? [L('N° de chèque', t(35))] : []).concat(oui(40) ? [ligneCompta(r)] : []));
   if (String(r.c45 || '').trim()) h += carte('REMARQUES (ANCIEN FICHIER)', [`<div class="ligne"><span class="v" style="text-align:left">${esc(r.c45)}</span></div>`]);
   h += `<div class="info"><button class="lien" id="btnListe">Voir la liste des adhérents ${E.annee}</button></div>`;
+  if (E.depuisReq) h = `<button class="btn" type="button" id="btnRetReq" style="width:100%;margin-bottom:10px;background:var(--clair);color:var(--bleu)">◄ Retour aux résultats de la requête</button>` + h;
   $('#corps').innerHTML = h;
+  if ($('#btnRetReq')) $('#btnRetReq').onclick = () => resultatsRequete();
   $('#btnImprimer').onclick = () => imprimerFiche($('#btnImprimer'));
   $('#btnConcours').onclick = () => afficherConcours(k);
   const vc = $('#valCompta'); if (vc) vc.onchange = () => changerCompta(r, vc.checked);
@@ -1052,7 +1054,7 @@ async function afficherDossier() {
 }
 
 /* ---------- requete : champs coches, une condition par champ (=, <, >, <>), associees par ET / OU */
-const RQ = { conds: new Map(), lien: 'ET' };   // index CHAMPS -> { op, val }
+const RQ = { conds: new Map(), lien: 'ET', exclus: new Set() };   // index CHAMPS -> { op, val }
 const rqType = ch => (ch.col && DATES.has(ch.col)) || /^Date/.test(ch.n) ? 'date' : (ch.col && CASES.has(ch.col)) ? 'case' : 'texte';
 const rqNombre = v => { const t = String(v || '').replace(/\s|€/g, '').replace(',', '.'); return t !== '' && isFinite(+t) ? +t : null; };
 const rqIso = v => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(v || '').trim()); return m ? m[3] + '-' + m[2] + '-' + m[1] : String(v || '').trim(); };
@@ -1111,8 +1113,8 @@ function ecranRequete() {
     if (cb.checked) { RQ.conds.set(i, { op: '=', val: rqType(CHAMPS[i]) === 'case' ? 'oui' : '' }); d.style.display = 'flex'; const v = d.querySelector('.rqVal'); if (v.tagName === 'INPUT' && v.type === 'text') v.focus(); }
     else { RQ.conds.delete(i); d.style.display = 'none'; }
   });
-  $('#rqRetour').onclick = () => { RQ.conds.clear(); RQ.lien = 'ET'; choisirAnnee(E.annee); };   // sortie de l'option : requetes effacees
-  $('#rqLancer').onclick = () => { lire(); if (!RQ.conds.size) { $('#rqMsg').textContent = 'Cochez au moins un champ.'; return; } resultatsRequete(); };
+  $('#rqRetour').onclick = () => { RQ.conds.clear(); RQ.lien = 'ET'; RQ.exclus.clear(); E.depuisReq = false; choisirAnnee(E.annee); };   // sortie de l'option : requetes effacees
+  $('#rqLancer').onclick = () => { lire(); if (!RQ.conds.size) { $('#rqMsg').textContent = 'Cochez au moins un champ.'; return; } RQ.exclus.clear(); resultatsRequete(); };
   majBarre(); scrollTo(0, 0);
 }
 function resultatsRequete() {
@@ -1127,12 +1129,15 @@ function resultatsRequete() {
       <button class="btn" type="button" id="rrImpr" style="flex:1 1 30%">Imprimer</button>
       <button class="btn" type="button" id="rrMail" style="flex:1 1 30%">Mail</button>
       <span id="rrMsg" class="petit" style="width:100%"></span></div>
-    ${res.length ? res.map((r, k) => `<label class="ligne" style="justify-content:flex-start;align-items:center;gap:12px"><input type="checkbox" class="rrCase" data-k="${k}" checked style="width:20px;height:20px;flex:none">
-      <span style="min-width:0;flex:1;word-break:break-word"><span style="display:flex;justify-content:space-between;gap:8px"><b>${esc((txt(r, 1) + ' ' + txt(r, 2)).trim())}</b><span>${esc(txt(r, 14))}</span></span>
-      ${conds.map(([i]) => `<span class="petit" style="display:flex;justify-content:space-between;gap:8px"><span>${esc(CHAMPS[i].n)}</span><span style="text-align:right">${esc(CHAMPS[i].v(r)) || '—'}</span></span>`).join('')}</span></label>`).join('')
+    ${res.length ? res.map((r, k) => `<div class="ligne" style="justify-content:flex-start;align-items:center;gap:12px"><input type="checkbox" class="rrCase" data-k="${k}" ${RQ.exclus.has(r.id) ? '' : 'checked'} style="width:20px;height:20px;flex:none">
+      <span class="rrFiche" data-k="${k}" style="min-width:0;flex:1;word-break:break-word;cursor:pointer"><span style="display:flex;justify-content:space-between;gap:8px"><b>${esc((txt(r, 1) + ' ' + txt(r, 2)).trim())}</b><span>${esc(txt(r, 14))}</span></span>
+      ${conds.map(([i]) => `<span class="petit" style="display:flex;justify-content:space-between;gap:8px"><span>${esc(CHAMPS[i].n)}</span><span style="text-align:right">${esc(CHAMPS[i].v(r)) || '—'}</span></span>`).join('')}</span></div>`).join('')
       : '<div class="info">Aucune fiche ne répond à la requête.</div>'}</div>`;
   const coches = () => [...document.querySelectorAll('.rrCase')].filter(c => c.checked).map(c => res[+c.dataset.k]);
-  $('#rrRetour').onclick = ecranRequete;
+  document.querySelectorAll('.rrCase').forEach(c => c.onchange = () => { const id = res[+c.dataset.k].id; if (c.checked) RQ.exclus.delete(id); else RQ.exclus.add(id); });
+  // toucher un nom ouvre la fiche (la case, elle, sert seulement a cocher / decocher)
+  document.querySelectorAll('.rrFiche').forEach(e => e.onclick = () => { E.depuisReq = true; afficherFiche(E.lignes.indexOf(res[+e.dataset.k])); });
+  $('#rrRetour').onclick = () => { E.depuisReq = false; ecranRequete(); };
   $('#rrImpr').onclick = () => {
     const sel = coches(); if (!sel.length) { $('#rrMsg').textContent = 'Cochez au moins une fiche.'; return; }
     const ent = ['Propriétaire', 'Nom du chien', ...conds.map(([i]) => CHAMPS[i].n)];
@@ -1147,7 +1152,7 @@ function resultatsRequete() {
   };
   majBarre(); scrollTo(0, 0);
 }
-$('#btnRequete').onclick = () => { RQ.conds.clear(); RQ.lien = 'ET'; ecranRequete(); };   // entree par le menu : on repart de zero
+$('#btnRequete').onclick = () => { RQ.conds.clear(); RQ.lien = 'ET'; RQ.exclus.clear(); E.depuisReq = false; ecranRequete(); };   // entree par le menu : on repart de zero
 
 
 /* ---------- Concours d'Obeissance 2027 (calendrier CUN-CBG, tire de la base concours_obeissance_2027.db) */
