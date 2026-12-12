@@ -269,7 +269,9 @@ function ouvrirBase(buf, nom, quand) {
   if (!db.tables.includes('adherents')) throw new Error('Ce fichier ne contient pas de fiches d’adhérents.');
   E.tout = db.table('adherents');
   E.chq = null;
-  if (db.tables.includes('cheques')) { E.chq = new Map(); db.table('cheques').sort((a, b) => a.adherent_id - b.adherent_id || a.rang - b.rang || a.id - b.id).forEach(c => { if (!E.chq.has(c.adherent_id)) E.chq.set(c.adherent_id, []); E.chq.get(c.adherent_id).push(c); }); }
+  if (db.tables.includes('cheques')) { E.chq = new Map(); db.table('cheques').sort((a, b) => a.adherent_id - b.adherent_id || a.rang - b.rang || a.id - b.id).forEach(c => { if (!E.chq.has(c.adherent_id)) E.chq.set(c.adherent_id, []); E.chq.get(c.adherent_id).push(c); });
+    const rm = new Map(); if (db.tables.includes('remises')) db.table('remises').forEach(m => rm.set(m.id, m.date_remise));
+    E.chq.forEach(l => l.forEach(c => { c.dateRemise = c.remise_id ? (rm.get(c.remise_id) || '') : ''; })); }
   E.concours = db.tables.includes('concours') ? db.table('concours') : [];
   E.cal = db.tables.includes('calendrier_concours') ? db.table('calendrier_concours').sort((a, b) => String(a.date_debut).localeCompare(String(b.date_debut)) || String(a.lieu_club).localeCompare(String(b.lieu_club))) : null;
   try { CO_DATA = db.tables.includes('calendrier_ob') ? db.table('calendrier_ob').sort((a, b) => a.i - b.i).map(r => { const a = JSON.parse(r.ligne); return Object.fromEntries(CO_COLS.map((c, i) => [c, a[i]])); }) : []; } catch (e) { CO_DATA = []; }
@@ -322,7 +324,7 @@ function fenetreCheques(r) {
   const l = chequesDe(r), prop = (txt(r, 1) + ' ' + txt(r, 2)).trim();
   const f = document.createElement('div'); f.id = 'fenChq';
   f.style.cssText = 'position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center';
-  const cartes = l.length ? l.map((c, k) => `<div class="carte" style="margin:0 0 8px"><h2>Chèque ${k + 1}${l.length > 1 ? ' / ' + l.length : ''}</h2>
+  const cartes = l.length ? l.map((c, k) => `<div class="carte" style="margin:0 0 8px${c.remis ? ';background:#e2f3e2;border:1px solid #86bf86' : ''}"><h2>Chèque ${k + 1}${l.length > 1 ? ' / ' + l.length : ''}</h2>${c.remis ? `<div style="padding:0 14px 6px;color:#14532d;font-weight:700">Remis en banque${c.dateRemise ? ' — bordereau de remise du ' + dateFr(c.dateRemise) : ''}</div>` : ''}
       ${L('Date du chèque', dateFr(c.date_cheque))}${L('Banque', c.banque)}${L('Titulaire du compte', c.titulaire || prop)}${L('N° du chèque', c.numero)}${L('Date d’encaissement', dateFr(c.date_encaissement || c.date_cheque))}${L('Montant', c.montant !== '' && c.montant != null ? chqEuros(chqNum(c.montant)) : '')}</div>`).join('')
     : '<div class="carte"><div class="ligne" style="display:block">Aucun chèque enregistré pour cette fiche (copie ancienne : sur le PC, installez la mise à jour de GESTION puis cliquez sur Sauvegarde).</div></div>';
   const tot = l.reduce((a, c) => a + chqNum(c.montant), 0);
@@ -346,7 +348,7 @@ function chqListe() {
       if (CHQ.debut && ref < CHQ.debut) return;
       if (CHQ.fin && ref > CHQ.fin) return;
       const tit = String(c.titulaire || '').trim() || prop;
-      rows.push({ prop, tit, diff: norm(tit) !== norm(prop), banque: c.banque || '', dc, de, num: c.numero || '', m: chqNum(c.montant), nb: l.length, ref });
+      rows.push({ remis: c.remis, prop, tit, diff: norm(tit) !== norm(prop), banque: c.banque || '', dc, de, num: c.numero || '', m: chqNum(c.montant), nb: l.length, ref });
     });
   });
   rows.sort((a, b) => a.ref.localeCompare(b.ref) || a.tit.localeCompare(b.tit, 'fr'));
@@ -379,7 +381,7 @@ function ecranPaiementsCheques() {
     if (l === null) { rows = []; $('#cqRes').innerHTML = '<div class="carte"><div class="ligne" style="display:block">Les chèques ne sont pas dans cette copie de la base. Sur le PC : installez la mise à jour de GESTION puis cliquez sur <b>Sauvegarde</b>.</div></div>'; return; }
     rows = l;
     const tot = rows.reduce((a, x) => a + x.m, 0);
-    $('#cqRes').innerHTML = rows.length ? `<div class="carte"><h2>${rows.length} chèque(s) — total ${chqEuros(tot)}</h2>` + rows.map(x => `<div class="ligne" style="display:block"><b>${esc(x.tit)}</b>${x.diff ? `<div class="petit">${esc(x.prop)}</div>` : ''}
+    $('#cqRes').innerHTML = rows.length ? `<div class="carte"><h2>${rows.length} chèque(s) — total ${chqEuros(tot)}</h2>` + rows.map(x => `<div class="ligne" style="display:block${x.remis ? ';background:#e2f3e2' : ''}"><b>${esc(x.tit)}</b>${x.diff ? `<div class="petit">${esc(x.prop)}</div>` : ''}
         <div class="petit">${esc([x.banque, 'chèque du ' + dateFr(x.dc), x.nb > 1 || x.de !== x.dc ? 'encaissement le ' + dateFr(x.de) : '', 'n° ' + x.num].filter(Boolean).join(' — '))} — <b>${chqEuros(x.m)}</b></div></div>`).join('') + '</div>'
       : '<div class="carte"><div class="ligne" style="display:block">Aucun chèque sur cette période.</div></div>';
   };
