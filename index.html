@@ -335,7 +335,7 @@ function fenetreCheques(r) {
   f.onclick = ev => { if (ev.target === f) f.remove(); };
   $('#chqRetour').onclick = () => f.remove();
 }
-const CHQ = { debut: '', fin: '', selon: 'date_encaissement' };
+const CHQ = { debut: '', fin: '', selon: 'date_encaissement', nonRemis: false };
 function chqListe() {
   const rows = [];
   if (!E.chq) return null;
@@ -347,6 +347,7 @@ function chqListe() {
       if (!ref) return;
       if (CHQ.debut && ref < CHQ.debut) return;
       if (CHQ.fin && ref > CHQ.fin) return;
+      if (CHQ.nonRemis && Number(c.remis)) return;
       const tit = String(c.titulaire || '').trim() || prop;
       rows.push({ remis: c.remis, prop, tit, diff: norm(tit) !== norm(prop), banque: c.banque || '', dc, de, num: c.numero || '', m: chqNum(c.montant), nb: l.length, ref });
     });
@@ -355,7 +356,7 @@ function chqListe() {
   return rows;
 }
 function chqTexteListe(rows) {
-  const ln = ['LISTE DES PAIEMENTS PAR CHÈQUE', 'Période (' + (CHQ.selon === 'date_cheque' ? 'date du chèque' : 'date d’encaissement') + ') : du ' + (dateFr(CHQ.debut) || '…') + ' au ' + (dateFr(CHQ.fin) || '…'), ''];
+  const ln = ['LISTE DES PAIEMENTS PAR CHÈQUE', 'Période (' + (CHQ.selon === 'date_cheque' ? 'date du chèque' : 'date d’encaissement') + ') : du ' + (dateFr(CHQ.debut) || '…') + ' au ' + (dateFr(CHQ.fin) || '…') + (CHQ.nonRemis ? ' — chèques non remis en banque' : ''), ''];
   rows.forEach(x => { ln.push(x.tit + (x.diff ? ' (propriétaire : ' + x.prop + ')' : '')); ln.push('   ' + [x.banque, 'chèque du ' + dateFr(x.dc), x.nb > 1 || x.de !== x.dc ? 'encaissement le ' + dateFr(x.de) : '', 'n° ' + x.num, chqEuros(x.m)].filter(Boolean).join(' — ')); });
   ln.push('', rows.length + ' chèque(s) — total ' + chqEuros(rows.reduce((a, x) => a + x.m, 0)));
   return ln.join('\n');
@@ -368,7 +369,8 @@ function ecranPaiementsCheques() {
   $('#corps').innerHTML = `<div class="titre-fiche"><div class="nom">💶 Liste des paiements par chèque</div></div>
     <div class="carte"><div class="ligne" style="display:block">
       <div style="display:flex;gap:8px"><label style="flex:1;font-size:14px">Du<input id="cqD" type="date" value="${esc(CHQ.debut)}" style="${inp}"></label><label style="flex:1;font-size:14px">Au<input id="cqF" type="date" value="${esc(CHQ.fin)}" style="${inp}"></label></div>
-      <label style="display:block;font-size:14px;margin-top:8px">Filtrer selon<select id="cqS" style="${inp}"><option value="date_encaissement">la date d’encaissement (échéance)</option><option value="date_cheque">la date du chèque</option></select></label></div></div>
+      <label style="display:block;font-size:14px;margin-top:8px">Filtrer selon<select id="cqS" style="${inp}"><option value="date_encaissement">la date d’encaissement (échéance)</option><option value="date_cheque">la date du chèque</option></select></label>
+      <label style="display:flex;align-items:center;gap:10px;font-size:15px;margin-top:10px"><input id="cqNR" type="checkbox"${CHQ.nonRemis ? ' checked' : ''} style="width:22px;height:22px">Afficher les chèques non remis en banque</label></div></div>
     <div id="cqRes"></div>
     <div style="display:flex;gap:6px;margin:10px 0"><button class="btn" type="button" id="cqImp" style="flex:1">Imprimer</button><button class="btn" type="button" id="cqMail" style="flex:1">Envoi par mail</button></div>
     <div class="info petit" id="cqMsg" style="margin:4px 0 10px"></div>
@@ -376,7 +378,7 @@ function ecranPaiementsCheques() {
   $('#cqS').value = CHQ.selon;
   let rows = [];
   const afficher = () => {
-    CHQ.debut = $('#cqD').value; CHQ.fin = $('#cqF').value; CHQ.selon = $('#cqS').value;
+    CHQ.debut = $('#cqD').value; CHQ.fin = $('#cqF').value; CHQ.selon = $('#cqS').value; CHQ.nonRemis = $('#cqNR').checked;
     const l = chqListe();
     if (l === null) { rows = []; $('#cqRes').innerHTML = '<div class="carte"><div class="ligne" style="display:block">Les chèques ne sont pas dans cette copie de la base. Sur le PC : installez la mise à jour de GESTION puis cliquez sur <b>Sauvegarde</b>.</div></div>'; return; }
     rows = l;
@@ -385,10 +387,10 @@ function ecranPaiementsCheques() {
         <div class="petit">${esc([x.banque, 'chèque du ' + dateFr(x.dc), x.nb > 1 || x.de !== x.dc ? 'encaissement le ' + dateFr(x.de) : '', 'n° ' + x.num].filter(Boolean).join(' — '))} — <b>${chqEuros(x.m)}</b></div></div>`).join('') + '</div>'
       : '<div class="carte"><div class="ligne" style="display:block">Aucun chèque sur cette période.</div></div>';
   };
-  ['cqD', 'cqF', 'cqS'].forEach(i => { $('#' + i).onchange = afficher; });
+  ['cqD', 'cqF', 'cqS', 'cqNR'].forEach(i => { $('#' + i).onchange = afficher; });
   $('#cqImp').onclick = async () => {
     if (!rows.length) { $('#cqMsg').textContent = 'Rien à imprimer.'; return; }
-    const blob = listePDF('Liste des paiements par chèque', 'Période (' + (CHQ.selon === 'date_cheque' ? 'date du chèque' : 'date d’encaissement') + ') : du ' + (dateFr(CHQ.debut) || '…') + ' au ' + (dateFr(CHQ.fin) || '…') + ' - ' + rows.length + ' chèque(s) - total ' + chqEuros(rows.reduce((a, x) => a + x.m, 0)),
+    const blob = listePDF('Liste des paiements par chèque', 'Période (' + (CHQ.selon === 'date_cheque' ? 'date du chèque' : 'date d’encaissement') + ') : du ' + (dateFr(CHQ.debut) || '…') + ' au ' + (dateFr(CHQ.fin) || '…') + (CHQ.nonRemis ? ' - non remis en banque' : '') + ' - ' + rows.length + ' chèque(s) - total ' + chqEuros(rows.reduce((a, x) => a + x.m, 0)),
       ['Nom', 'Banque', 'Date du chèque', 'Encaissement', 'N° du chèque', 'Montant'], rows.map(x => [x.tit + (x.diff ? ' (propriétaire : ' + x.prop + ')' : ''), x.banque, dateFr(x.dc), dateFr(x.de), x.num, chqEuros(x.m)]));
     await enregistrerPDF(blob, 'Paiements par cheque ' + (CHQ.debut || '') + ' ' + (CHQ.fin || '') + '.pdf', $('#cqMsg'));
   };
