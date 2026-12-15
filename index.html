@@ -1521,10 +1521,11 @@ function ecranCalAH(neuf) {
 function ahCoordonnees(c) {
   const k = (E.contacts || {})[c.lieu_club];
   if (!k) return '';
-  if (!(k.adresse || k.tel || k.email || k.contact)) return carte('COORDONNÉES DU CLUB ORGANISATEUR', [`<div class="ligne" style="display:block">Non indiquées sur la fiche sportscanins.fr${k.releve ? ' (relevé du ' + esc(dateFr(k.releve)) + ')' : ''}</div>`]);
+  if (!(k.adresse || k.tel || k.email || k.contact || k.lat)) return carte('COORDONNÉES DU CLUB ORGANISATEUR', [`<div class="ligne" style="display:block">Non indiquées sur la fiche sportscanins.fr${k.releve ? ' (relevé du ' + esc(dateFr(k.releve)) + ')' : ''}</div>`]);
   const lien = (lib, v, href) => v ? `<div class="ligne"><span class="l">${esc(lib)}</span><span class="v"><a href="${esc(href)}">${esc(v)}</a></span></div>` : L(lib, '');
   const tel = String(k.tel || '').replace(/[^\d+]/g, '');
-  return carte('COORDONNÉES DU CLUB ORGANISATEUR', [L('Adresse', k.adresse), lien('Téléphone', k.tel, 'tel:' + tel), lien('E-mail', k.email, 'mailto:' + k.email), L('Contact', k.contact)]);
+  const gps = k.lat && k.lon ? lien('Coordonnées GPS', k.lat + ' , ' + k.lon, 'https://www.google.com/maps?q=' + encodeURIComponent(k.lat + ',' + k.lon)) : L('Coordonnées GPS', '');
+  return carte('COORDONNÉES DU CLUB ORGANISATEUR', [L('Adresse', k.adresse), lien('Téléphone', k.tel, 'tel:' + tel), lien('E-mail', k.email, 'mailto:' + k.email), L('Contact', k.contact), gps]);
 }
 function ficheCalAH(i) {
   const l = AH.liste; if (i < 0 || i >= l.length) return;
