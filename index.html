@@ -273,6 +273,7 @@ function ouvrirBase(buf, nom, quand) {
     const rm = new Map(); if (db.tables.includes('remises')) db.table('remises').forEach(m => rm.set(m.id, m.date_remise));
     E.chq.forEach(l => l.forEach(c => { c.dateRemise = c.remise_id ? (rm.get(c.remise_id) || '') : ''; })); }
   E.concours = db.tables.includes('concours') ? db.table('concours') : [];
+  E.contacts = {}; if (db.tables.includes('contacts_clubs')) db.table('contacts_clubs').forEach(k => { E.contacts[k.lieu_club] = k; });
   E.cal = db.tables.includes('calendrier_concours') ? db.table('calendrier_concours').sort((a, b) => String(a.date_debut).localeCompare(String(b.date_debut)) || String(a.lieu_club).localeCompare(String(b.lieu_club))) : null;
   try { CO_DATA = db.tables.includes('calendrier_ob') ? db.table('calendrier_ob').sort((a, b) => a.i - b.i).map(r => { const a = JSON.parse(r.ligne); return Object.fromEntries(CO_COLS.map((c, i) => [c, a[i]])); }) : []; } catch (e) { CO_DATA = []; }
   E.calMeta = db.tables.includes('calendrier_meta') ? Object.fromEntries(db.table('calendrier_meta').map(x => [x.cle, x.valeur])) : {};
@@ -1516,6 +1517,15 @@ function ecranCalAH(neuf) {
   document.querySelectorAll('.liste .it').forEach(e => e.onclick = () => { AH.y = scrollY; ficheCalAH(+e.dataset.i); });
   majBarre(); scrollTo(0, AH.y);
 }
+/* coordonnees du club organisateur (relevees sur la fiche sportscanins.fr ; table contacts_clubs de la base) */
+function ahCoordonnees(c) {
+  const k = (E.contacts || {})[c.lieu_club];
+  if (!k) return '';
+  if (!(k.adresse || k.tel || k.email || k.contact)) return carte('COORDONNÉES DU CLUB ORGANISATEUR', [`<div class="ligne" style="display:block">Non indiquées sur la fiche sportscanins.fr${k.releve ? ' (relevé du ' + esc(dateFr(k.releve)) + ')' : ''}</div>`]);
+  const lien = (lib, v, href) => v ? `<div class="ligne"><span class="l">${esc(lib)}</span><span class="v"><a href="${esc(href)}">${esc(v)}</a></span></div>` : L(lib, '');
+  const tel = String(k.tel || '').replace(/[^\d+]/g, '');
+  return carte('COORDONNÉES DU CLUB ORGANISATEUR', [L('Adresse', k.adresse), lien('Téléphone', k.tel, 'tel:' + tel), lien('E-mail', k.email, 'mailto:' + k.email), L('Contact', k.contact)]);
+}
 function ficheCalAH(i) {
   const l = AH.liste; if (i < 0 || i >= l.length) return;
   E.vue = 'calahFiche';
@@ -1525,6 +1535,7 @@ function ficheCalAH(i) {
     <div style="display:flex;gap:6px;margin-bottom:10px"><button class="btn" type="button" id="ahfRetour" style="${bt}">◄ Retour</button><button class="btn" type="button" id="ahfPrec" style="${bt}" ${i <= 0 ? 'disabled' : ''}>‹ Préc.</button><button class="btn" type="button" id="ahfSuiv" style="${bt}" ${i >= l.length - 1 ? 'disabled' : ''}>Suiv. ›</button></div>` +
     carte('CONCOURS', [L('Discipline', AH_DISC[c.code_activite] || c.code_activite), L('Intitulé', c.intitule), L('Date', ahDate(c)), L('Jour(s)', c.jour_texte)]) +
     carte('LIEU', [L('Lieu', ahLieu(c)), L('Club organisateur', ahClub(c))]) +
+    ahCoordonnees(c) +
     carte('SPORTSCANINS.FR', [L('N° du concours', c.id_concours == null ? '' : String(c.id_concours))]) +
     (web ? `<button class="btn" type="button" id="ahfWeb" style="width:100%">🌐 Ouvrir la page du concours</button>` : '') +
     `<div class="info petit">${i + 1} / ${l.length} — ${esc(ahSource())}<br>Juges, horaires et engagements : sur la page du concours.</div>`;
