@@ -276,6 +276,7 @@ function ouvrirBase(buf, nom, quand) {
   E.contacts = {}; if (db.tables.includes('contacts_clubs')) db.table('contacts_clubs').forEach(k => { E.contacts[k.lieu_club] = k; });
   E.cal = db.tables.includes('calendrier_concours') ? db.table('calendrier_concours').sort((a, b) => String(a.date_debut).localeCompare(String(b.date_debut)) || String(a.lieu_club).localeCompare(String(b.lieu_club))) : null;
   try { CO_DATA = db.tables.includes('calendrier_ob') ? db.table('calendrier_ob').sort((a, b) => a.i - b.i).map(r => { const a = JSON.parse(r.ligne); return Object.fromEntries(CO_COLS.map((c, i) => [c, a[i]])); }) : []; } catch (e) { CO_DATA = []; }
+  E.coGps = {}; try { if (db.tables.includes('calendrier_ob_gps')) db.table('calendrier_ob_gps').forEach(k => { E.coGps[k.cle] = k; }); } catch (e) { E.coGps = {}; }
   E.calMeta = db.tables.includes('calendrier_meta') ? Object.fromEntries(db.table('calendrier_meta').map(x => [x.cle, x.valeur])) : {};
   comptaNettoyer();
   try { const t = db.table('parametres').find(x => x.cle === 'insc_traitees'); E.traites = t ? JSON.parse(t.valeur) : []; } catch (e) { E.traites = []; }
@@ -1352,11 +1353,17 @@ function coMajListe() {
   $('#coListe').innerHTML = l.map((c, i) => `<div class="it" data-i="${i}"><div style="flex:1;min-width:0"><div class="n" style="display:flex;justify-content:space-between;gap:10px"><span>${esc(coFr(c.date))} — ${esc(c.lieu || 'Lieu non indiqué')}</span><span class="petit" style="white-space:nowrap">CP : ${esc(c.cp || c.clubcp || '—')}${!c.cp && c.clubcp ? ' *' : ''}</span></div><div class="c">${esc(c.club || '—')} · Dép. ${esc(c.dep || '—')}</div><div class="c petit">Complément : ${esc(c.complement || '—')}</div></div></div>`).join('');
   coBrancher();
 }
+const CO_GPS_SRC = { n: 'adresse du club (Base Adresse Nationale)', r: 'centre de la rue du club (Base Adresse Nationale) : position approximative', l: 'lieu-dit du club (Base Adresse Nationale)', g: 'Google Maps (fiche du club)', f: 'fiche sportscanins.fr du club', c: 'document du club' };
+function coGpsLigne(c) {
+  const g = (E.coGps || {})[(c.club || '') + '|' + (c.clubville || '')];
+  if (!g) return L('Coordonnées GPS', '');
+  return `<div class="ligne" style="display:block"><span class="l">Coordonnées GPS</span><div><a href="https://www.google.com/maps?q=${encodeURIComponent(g.lat + ',' + g.lon)}">${esc(g.lat)} , ${esc(g.lon)} 🗺</a></div><div class="petit" style="color:#595959">Source : ${esc(CO_GPS_SRC[g.src] || '')}</div></div>`;
+}
 function coCartes(c) {
   return carte('ÉVÉNEMENT', [L('Date', coFr(c.date)), L('Durée', c.duree == null ? '' : String(c.duree)), L('Nature', c.nature), L('Complément', c.complement)]) +
     carte('LIEU', [L('Lieu', c.lieu), L('Adresse', c.adresse), L('Code postal', c.cp), L('Ville', c.ville), L('Département', c.dep)]) +
     carte('ORGANISATION', [L('Club', c.club), L('Responsable', c.resp), L('Téléphone', c.tel), L('Mail', c.mail), L('Juge', c.juge)]) +
-    carte('CLUB — BASE CUN-CBG (terrain du club)', [L('Adresse du terrain', c.clubadr), L('Code postal', c.clubcp), L('Ville', c.clubville), L('N° SCC', c.scc)]) +
+    carte('CLUB — BASE CUN-CBG (terrain du club)', [L('Adresse du terrain', c.clubadr), L('Code postal', c.clubcp), L('Ville', c.clubville), L('N° SCC', c.scc), coGpsLigne(c)]) +
     (c.remarque ? carte('REMARQUE SUR LA SOURCE', [`<div class="ligne"><span class="v" style="text-align:left">${esc(c.remarque)}</span></div>`]) : '');
 }
 function coFiche(i) {
