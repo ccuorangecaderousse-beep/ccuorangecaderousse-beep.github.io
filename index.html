@@ -1939,6 +1939,36 @@ document.addEventListener('change', e => { if (e.target.id === 'fichier' && e.ta
   }
   synchroBase(true);
 })();
+
+/* ---- oeil ouvert / ferme : afficher ou masquer tout champ de mot de passe ---- */
+(function () {
+  const OUVERT = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const FERME = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+  function ajouter(inp) {
+    if (inp.dataset.oeil || !inp.parentNode) return;
+    inp.dataset.oeil = '1';
+    const avait = document.activeElement === inp;
+    const w = document.createElement('span');
+    w.style.cssText = 'display:flex;align-items:center;gap:6px;width:100%;box-sizing:border-box';
+    const b = document.createElement('button');
+    b.type = 'button'; b.tabIndex = -1; b.title = 'Afficher le mot de passe'; b.setAttribute('aria-label', 'Afficher ou masquer le mot de passe');
+    b.style.cssText = 'flex:none;display:inline-flex;align-items:center;justify-content:center;width:40px;height:36px;padding:0;margin:0;border:1px solid #99a;border-radius:6px;background:#fff;color:#1F4E79;cursor:pointer';
+    b.innerHTML = OUVERT;
+    inp.parentNode.insertBefore(w, inp); w.appendChild(inp); w.appendChild(b);
+    inp.style.flex = '1 1 auto'; inp.style.minWidth = '0';
+    b.onmousedown = e => e.preventDefault();      /* garde le curseur dans le champ */
+    b.onclick = () => {
+      const montre = inp.type === 'password';
+      inp.type = montre ? 'text' : 'password';
+      b.innerHTML = montre ? FERME : OUVERT; b.title = montre ? 'Masquer le mot de passe' : 'Afficher le mot de passe';
+      inp.focus();
+    };
+    if (avait) inp.focus();
+  }
+  const tout = () => document.querySelectorAll('input[type=password]').forEach(ajouter);
+  new MutationObserver(tout).observe(document.documentElement, { childList: true, subtree: true });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tout); else tout();
+})();
 </script>
 </body>
 </html>
