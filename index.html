@@ -70,6 +70,7 @@ nav .pos{min-width:70px;text-align:center;color:var(--gris);font-size:14px}
 .petit{font-size:13px;color:var(--gris)}
 .lien{background:none;border:0;color:var(--bleu2);font-size:14px;text-decoration:underline;padding:6px}
 .cache{display:none!important}
+@media print{.noprint,#entete,#barre{display:none!important}}
 </style>
 </head>
 <body>
@@ -274,7 +275,7 @@ function ouvrirBase(buf, nom, quand) {
     E.chq.forEach(l => l.forEach(c => { c.dateRemise = c.remise_id ? (rm.get(c.remise_id) || '') : ''; })); }
   E.remises = db.tables.includes('remises') ? db.table('remises') : [];
   E.pf = null;
-  if (db.tables.includes('parametres')) { const pm = {}; db.table('parametres').forEach(x => { pm[x.cle] = x.valeur; }); if (pm.pf_hash && pm.pf_sel) E.pf = { sel: String(pm.pf_sel), hash: String(pm.pf_hash), iter: parseInt(pm.pf_iter, 10) || 200000 }; }
+  if (db.tables.includes('parametres')) { const pm = {}; db.table('parametres').forEach(x => { pm[x.cle] = x.valeur; }); if (pm.pf_hash && pm.pf_sel) E.pf = { sel: String(pm.pf_sel), hash: String(pm.pf_hash), iter: parseInt(pm.pf_iter, 10) || 200000, url: String(pm.pf_url || ''), cle: String(pm.pf_cle || ''), mail: String(pm.pf_mail || ''), sms: String(pm.pf_sms || '') }; }
   E.concours = db.tables.includes('concours') ? db.table('concours') : [];
   E.contacts = {}; if (db.tables.includes('contacts_clubs')) db.table('contacts_clubs').forEach(k => { E.contacts[k.lieu_club] = k; });
   E.cal = db.tables.includes('calendrier_concours') ? db.table('calendrier_concours').sort((a, b) => String(a.date_debut).localeCompare(String(b.date_debut)) || String(a.lieu_club).localeCompare(String(b.lieu_club))) : null;
@@ -426,15 +427,72 @@ function pfCheques() {
 }
 const pfNom = x => `<b>${esc(x.tit)}</b>${x.diff ? ` <span class="petit">(propriétaire : ${esc(x.prop)})</span>` : ''}`;
 const pfLigne = x => `<div class="ligne" style="display:block"><div>${pfNom(x)}</div><div class="petit">${esc([x.banque, 'chèque du ' + dateFr(x.date_cheque), x.ech && x.ech !== x.date_cheque ? 'échéance le ' + dateFr(x.ech) : '', x.numero ? 'n° ' + x.numero : ''].filter(Boolean).join(' — '))} — <b>${esc(chqEuros(x.m))}</b></div></div>`;
-function ecranPortefeuille() {
-  const auj = new Date(), aujIso = auj.getFullYear() + '-' + String(auj.getMonth() + 1).padStart(2, '0') + '-' + String(auj.getDate()).padStart(2, '0');
-  const l = pfCheques().filter(x => !Number(x.remis) && !Number(x.report) && x.ech).sort((a, b) => a.ech.localeCompare(b.ech) || a.tit.localeCompare(b.tit));
-  const dus = l.filter(x => x.ech <= aujIso), venir = l.filter(x => x.ech > aujIso), tot = a => a.reduce((t, x) => t + x.m, 0);
-  const carte = (t, a) => a.length ? `<div class="carte"><h2>${t} — ${a.length} chèque(s), total ${chqEuros(tot(a))}</h2>${a.map(pfLigne).join('')}</div>` : '';
+const pfEnvoyes = () => { try { return JSON.parse(localStorage.getItem('pf_envoyes') || '[]'); } catch (e) { return E.pfEnvMem || []; } };
+const pfMemoEnvoyes = l => { E.pfEnvMem = l; try { localStorage.setItem('pf_envoyes', JSON.stringify(l)); } catch (e) { /* mémoire seule */ } };
+const pfAujIso = () => { const a = new Date(); return a.getFullYear() + '-' + String(a.getMonth() + 1).padStart(2, '0') + '-' + String(a.getDate()).padStart(2, '0'); };
+const pfIsoOk = x => /^\d{4}-\d{2}-\d{2}$/.test(x || '');
+const pfCase = x => `<label class="ligne" style="display:flex;gap:10px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="pfC" data-id="${x.id}"${E.pfSel.has(x.id) ? ' checked' : ''} style="width:22px;height:22px;margin-top:2px;flex:none"><div style="flex:1">${pfLigne(x).replace('<div class="ligne" style="display:block">', '<div>')}</div></label>`;
+function ecranPortefeuille(echIso) {
+  const aujIso = pfAujIso(), ech = pfIsoOk(echIso) ? echIso : aujIso;
+  if (!E.pfSel) E.pfSel = new Set();
+  const env = new Set(pfEnvoyes());
+  const tous = pfCheques().filter(x => !Number(x.remis) && !Number(x.report) && x.ech);
+  const en = tous.filter(x => env.has(x.id)), libres = tous.filter(x => !env.has(x.id));
+  const l = libres.filter(x => pfIsoOk(x.ech) && x.ech <= ech).sort((a, b) => a.ech.localeCompare(b.ech) || a.tit.localeCompare(b.tit));
+  for (const id of [...E.pfSel]) if (!l.some(x => x.id === id)) E.pfSel.delete(id);
+  const illisibles = libres.filter(x => !pfIsoOk(x.ech));
   $('#corps').innerHTML = pfEntete('🔒 Portefeuille des chèques') +
-    (carte('À remettre en banque (échéance échue)', dus) + carte('À venir (échéance non échue)', venir) || '<div class="carte"><div class="ligne" style="display:block">Aucun chèque en portefeuille.</div></div>') +
-    `<div style="display:flex;gap:6px;margin:10px 0"><button class="btn" type="button" id="pfHist" style="flex:1">📜 Historique</button><button class="btn" type="button" id="pfRet" style="flex:1;background:var(--clair);color:var(--bleu)">◄ Fermer</button></div>`;
-  $('#pfHist').onclick = ecranHistoriqueRemises; $('#pfRet').onclick = () => choisirAnnee(E.annee);
+    `<div class="carte"><div class="ligne" style="display:block"><label style="display:block;font-size:14px">Date d’échéance<input id="pfEch" type="date" value="${ech}" style="font-size:16px;border:1px solid #c9d3dd;border-radius:10px;padding:9px;background:#fff;box-sizing:border-box;width:100%"></label><div class="petit" style="margin-top:4px">Chèques non remis en banque, échus à cette date ou avant. Cochez ceux à remettre.</div></div></div>` +
+    (l.length ? `<div class="carte"><h2>${l.length} chèque(s) — total ${esc(chqEuros(l.reduce((t, x) => t + x.m, 0)))}</h2><label class="ligne" style="display:flex;gap:10px;align-items:center;cursor:pointer"><input type="checkbox" id="pfTout" style="width:22px;height:22px"><b>Tout cocher</b></label>${l.map(pfCase).join('')}</div>` : '<div class="carte"><div class="ligne" style="display:block">Aucun chèque à remettre en banque à cette date.</div></div>') +
+    (en.length ? `<div class="carte"><h2>Remise envoyée — en attente d’enregistrement sur le PC (${en.length})</h2>${en.map(pfLigne).join('')}</div>` : '') +
+    (illisibles.length ? `<div class="carte"><h2 style="color:#b00020">Date illisible — non classés (${illisibles.length})</h2>${illisibles.map(pfLigne).join('')}<div class="petit" style="padding:6px 10px">À corriger dans GESTION (fiche chèque).</div></div>` : '') +
+    `<div id="pfPied" class="petit" style="margin:6px 2px"></div><button class="btn" type="button" id="pfRem" style="width:100%;margin-bottom:8px">🏦 Faire la remise en banque</button>
+     <div style="display:flex;gap:6px;margin:0 0 10px"><button class="btn" type="button" id="pfHist" style="flex:1">📜 Historique</button><button class="btn" type="button" id="pfRet" style="flex:1;background:var(--clair);color:var(--bleu)">◄ Fermer</button></div>`;
+  const pied = () => { const sel = l.filter(x => E.pfSel.has(x.id)), b = $('#pfRem'); $('#pfPied').textContent = sel.length ? `${sel.length} chèque(s) coché(s) — total ${chqEuros(sel.reduce((t, x) => t + x.m, 0))}` : ''; b.disabled = !sel.length; b.style.opacity = sel.length ? 1 : .5; const t = $('#pfTout'); if (t) t.checked = sel.length === l.length && l.length > 0; };
+  document.querySelectorAll('.pfC').forEach(c => c.onchange = () => { c.checked ? E.pfSel.add(+c.dataset.id) : E.pfSel.delete(+c.dataset.id); pied(); });
+  if ($('#pfTout')) $('#pfTout').onchange = ev => { l.forEach(x => ev.target.checked ? E.pfSel.add(x.id) : E.pfSel.delete(x.id)); document.querySelectorAll('.pfC').forEach(c => c.checked = ev.target.checked); pied(); };
+  pied();
+  $('#pfEch').onchange = ev => ecranPortefeuille(ev.target.value || aujIso);
+  $('#pfRem').onclick = () => ecranConfirmerRemise(ech);
+  $('#pfHist').onclick = ecranHistoriqueRemises; $('#pfRet').onclick = () => { E.pfSel = new Set(); choisirAnnee(E.annee); };
+}
+const pfTexteRemise = (date, a) => {
+  const tot = a.reduce((t, x) => t + x.m, 0);
+  return { court: `Remise en banque du ${dateFr(date)} : ${a.length} chèque(s), total ${chqEuros(tot)}.`,
+    long: `Remise en banque du ${dateFr(date)}\n${a.length} chèque(s) — total ${chqEuros(tot)}\n\n` + a.map(x => `- ${x.tit}${x.diff ? ' (propriétaire : ' + x.prop + ')' : ''} | ${x.banque || ''} | n° ${x.numero || ''} | ${chqEuros(x.m)}`).join('\n') + `\n\nTotal : ${chqEuros(tot)}` };
+};
+function ecranConfirmerRemise(ech) {
+  const a = pfCheques().filter(x => E.pfSel.has(x.id)); if (!a.length) return;
+  const tot = a.reduce((t, x) => t + x.m, 0), ok = E.pf && E.pf.url && E.pf.cle;
+  $('#corps').innerHTML = pfEntete('🏦 Remise en banque') +
+    `<div class="carte"><div class="ligne" style="display:block"><label style="display:block;font-size:14px">Date de la remise<input id="pfDate" type="date" value="${pfAujIso()}" style="font-size:16px;border:1px solid #c9d3dd;border-radius:10px;padding:9px;background:#fff;box-sizing:border-box;width:100%"></label></div></div>
+     <div class="carte"><h2>${a.length} chèque(s) — total ${esc(chqEuros(tot))}</h2>${a.map(pfLigne).join('')}</div>` +
+    (ok ? '' : '<div class="carte"><div class="ligne" style="display:block;color:#b00020">L’enregistrement des remises depuis Visualisation n’est pas réglé. Sur le PC, dans GESTION : menu « Remises depuis l’iPhone : réglages… », puis Sauvegarde.</div></div>') +
+    `<div id="pfMsg" class="petit" style="color:#b00020;margin:4px 2px"></div>
+     <button class="btn" type="button" id="pfValide" style="width:100%;margin-bottom:8px"${ok ? '' : ' disabled style="width:100%;margin-bottom:8px;opacity:.5"'}>✅ Valider la remise</button>
+     <button class="btn" type="button" id="pfRet" style="width:100%;background:var(--clair);color:var(--bleu)">◄ Annuler</button>`;
+  $('#pfRet').onclick = () => ecranPortefeuille(ech);
+  $('#pfValide').onclick = async () => {
+    const date = $('#pfDate').value; if (!pfIsoOk(date)) { $('#pfMsg').textContent = 'Date de remise non valide.'; return; }
+    $('#pfValide').disabled = true; $('#pfMsg').style.color = '#555'; $('#pfMsg').textContent = 'Envoi en cours…';
+    try {
+      await fetch(E.pf.url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ cle: E.pf.cle, date, cheques: a.map(x => ({ id: x.id, numero: String(x.numero || ''), montant: x.m })) }) });
+    } catch (e) { $('#pfMsg').style.color = '#b00020'; $('#pfMsg').textContent = 'Envoi impossible (réseau ?) : la remise n’est pas enregistrée.'; $('#pfValide').disabled = false; return; }
+    pfMemoEnvoyes([...new Set(pfEnvoyes().concat(a.map(x => x.id)))]); E.pfSel = new Set();
+    ecranRecapRemise(date, a);
+  };
+}
+function ecranRecapRemise(date, a) {
+  const t = pfTexteRemise(date, a), tot = a.reduce((s, x) => s + x.m, 0), ios = /iPhone|iPad|iPod/.test(navigator.userAgent), pf = E.pf || {};
+  const smsH = pf.sms ? `sms:${pf.sms}${ios ? '&' : '?'}body=${encodeURIComponent(t.long)}` : '', mailH = pf.mail ? `mailto:${pf.mail}?subject=${encodeURIComponent('Remise en banque du ' + dateFr(date))}&body=${encodeURIComponent(t.long)}` : '';
+  const bt = 'display:block;text-align:center;text-decoration:none;box-sizing:border-box;width:100%;margin-bottom:8px';
+  $('#corps').innerHTML = pfEntete('🏦 Remise en banque du ' + esc(dateFr(date))) +
+    `<div class="carte"><h2>Remise envoyée au PC — ${a.length} chèque(s), total ${esc(chqEuros(tot))}</h2>${a.map(pfLigne).join('')}<div class="petit noprint" style="padding:6px 10px">Elle sera enregistrée dans la base à la prochaine ouverture du Portefeuille dans GESTION.</div></div>
+     <div class="noprint">${smsH ? `<a class="btn" style="${bt}" href="${smsH}">💬 Envoyer le SMS (${esc(pf.sms)})</a>` : ''}${mailH ? `<a class="btn" style="${bt}" href="${mailH}">✉️ Envoyer le mail (${esc(pf.mail)})</a>` : ''}
+     <button class="btn" type="button" id="pfImp" style="${bt}">🖨 Imprimer</button>
+     <button class="btn" type="button" id="pfRet" style="${bt};background:var(--clair);color:var(--bleu)">◄ Fermer</button></div>`;
+  $('#pfImp').onclick = () => window.print(); $('#pfRet').onclick = () => ecranPortefeuille();
 }
 function ecranHistoriqueRemises() {
   const par = new Map(); pfCheques().forEach(x => { if (Number(x.remis) && x.remise_id && !Number(x.report)) { if (!par.has(x.remise_id)) par.set(x.remise_id, []); par.get(x.remise_id).push(x); } });
@@ -444,7 +502,7 @@ function ecranHistoriqueRemises() {
       : '<div class="carte"><div class="ligne" style="display:block">Aucune remise en banque enregistrée dans cette copie.</div></div>') +
     '<button class="btn" type="button" id="pfRet" style="width:100%;background:var(--clair);color:var(--bleu)">◄ Retour</button>';
   document.querySelectorAll('.pfRem').forEach(e => e.onclick = () => ficheRemisePF(+e.dataset.id));
-  $('#pfRet').onclick = ecranPortefeuille;
+  $('#pfRet').onclick = () => ecranPortefeuille();
 }
 function ficheRemisePF(id) {
   const r = (E.remises || []).find(x => x.id === id) || {};
