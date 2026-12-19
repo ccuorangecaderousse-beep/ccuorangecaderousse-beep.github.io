@@ -249,8 +249,8 @@ async function dechiffrer(buf, mdp) {
   return out.buffer;
 }
 let enAttente = null;   // { buf, nom, quand } en attente du mot de passe
-function demanderMdp(buf, nom, quand, maj) {
-  enAttente = { buf, nom, quand, maj };
+function demanderMdp(buf, nom, quand) {
+  enAttente = { buf, nom, quand };
   $('#zoneFichier').classList.add('cache'); $('#zoneMdp').classList.remove('cache');
   $('#nomMdp').textContent = nom || ''; $('#msgAccueil').textContent = '';
   $('#mdp').value = ''; setTimeout(() => $('#mdp').focus(), 50);
@@ -259,7 +259,7 @@ $('#zoneMdp').onsubmit = async ev => {
   ev.preventDefault();
   if (!enAttente) return;
   const bt = $('#zoneMdp button[type=submit]'); bt.disabled = true; bt.textContent = 'Ouverture…';
-  try { const saisi = $('#mdp').value, clair = await dechiffrer(enAttente.buf, saisi); $('#mdp').value = ''; mdpBase = saisi; const ouverte = enAttente; ouvrirBase(clair, ouverte.nom, ouverte.quand); E.maj = ouverte.maj || 0; synchroBase(true); }
+  try { const saisi = $('#mdp').value, clair = await dechiffrer(enAttente.buf, saisi); $('#mdp').value = ''; const ouverte = enAttente; ouvrirBase(clair, ouverte.nom, ouverte.quand); }
   catch (e) { $('#msgAccueil').textContent = e.message.charAt(0).toUpperCase() + e.message.slice(1) + '.'; $('#mdp').select(); }
   finally { bt.disabled = false; bt.textContent = 'Ouvrir'; }
 };
@@ -325,10 +325,9 @@ function afficherListe(l, titre, valeurChamp = null) {
   const quand = E.quand ? new Date(E.quand).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '';
   $('#corps').innerHTML = `<div class="info">${esc(titre)}</div>` + (l.length ? `<div class="liste">${l.map(r =>
     `<div class="it ${aJour(E.renouv.get(cleM(r))) ? '' : 'rouge'}" data-id="${r.id}"><div style="flex:1;min-width:0"><div class="n" style="display:flex;justify-content:space-between;align-items:baseline;gap:10px"><span>${esc((txt(r, 1) + ' ' + txt(r, 2)).trim())}</span>${valeurChamp ? `<span style="font-weight:600;color:var(--bleu);text-align:right">${esc(valeurChamp(r))}</span>` : ''}</div><div class="c">${esc(txt(r, 14))}${txt(r, 16) ? ' · ' + esc(txt(r, 16)) : ''}${E.filtreMois && txt(r, 33) ? ' · Règlement ' + esc(txt(r, 33)) : ''}</div></div></div>`).join('')}</div>` : '') +
-    `<div class="info petit">Base : ${esc(E.nomFichier || '')}${quand ? ' — chargée le ' + quand : ''}<br><button class="lien" id="btnMaj">↻ Mettre à jour maintenant</button> · <button class="lien" id="btnChanger">Changer de base de données</button><br><span id="msgMaj"></span></div>`;
+    `<div class="info petit">Base : ${esc(E.nomFichier || '')}${quand ? ' — chargée le ' + quand : ''}<br><button class="lien" id="btnChanger">Changer de base de données</button><br>⚠️ Après une Sauvegarde dans GESTION, revenez ici et cliquez sur « Changer de base de données » pour voir les modifications : il n’y a pas de mise à jour automatique.</div>`;
   document.querySelectorAll('.liste .it').forEach(e => e.onclick = () => afficherFiche(E.lignes.findIndex(r => r.id === +e.dataset.id)));
   $('#btnChanger').onclick = changerBase;
-  $('#btnMaj').onclick = async () => { $('#msgMaj').textContent = 'Recherche…'; const t = await synchroBase(true); if ($('#msgMaj')) $('#msgMaj').textContent = t; };
   majBarre();
   scrollTo(0, 0);
 }
@@ -964,12 +963,6 @@ async function finInsc(k) {
   const t = await envoyerInsc();
   if (E.vue === 'concours' && E.k === k) { afficherConcours(k); $('#inMsg').textContent = t; }
 }
-// page ouverte : la copie du PC est redemandee toutes les 8 s (comme les validations de virements cote PC)
-setInterval(async () => {
-  if (document.visibilityState !== 'visible' || !E.nomFichier || !['liste', 'fiche', 'concours', 'co_insc'].includes(E.vue) || !coGasUrl() || !coMdp()) return;
-  const t = await synchroBase();
-  if (/^Mis à jour/.test(t || '')) bandeau(t);
-}, 8000);
 function bandeau(t) {
   const b = document.createElement('div');
   b.setAttribute('role', 'status');
@@ -1081,7 +1074,7 @@ document.addEventListener('click', ev => { if (ev.target !== $('#txtRech') && !$
 $('#btnMoisProch').textContent = 'Appel de cotisation';
 $('#btnMoisProch').onclick = () => listeRelance('appel');
 $('#selAnnee').onchange = e => { $('#txtRech').value = ''; E.filtreMois = false; choisirAnnee(+e.target.value); };
-$('#btnVerrou').onclick = () => { try { mdpBase = null; copieRecue = null; } catch (e) { } location.reload(); };
+$('#btnVerrou').onclick = () => { location.reload(); };
 $('#btnPrec').onclick = () => afficherFiche(E.vue === 'fiche' || E.vue === 'concours' ? E.k - 1 : 0);
 $('#btnSuiv').onclick = () => afficherFiche(E.vue === 'fiche' || E.vue === 'concours' ? E.k + 1 : 0);
 
@@ -1870,54 +1863,9 @@ function lireFichier(f) {
   r.onerror = () => { $('#msgAccueil').textContent = 'Lecture du fichier impossible.'; };
   r.readAsArrayBuffer(f);
 }
-/* ---------- mise a jour automatique : la copie chiffree du dossier ADHERENTS est demandee au script Google */
-var mdpBase = null, copieRecue = null, synchroEnCours = null, synchroDerniere = 0, synchroPause = 0;   // mot de passe garde en memoire seulement, oublie au verrouillage
-async function memoriserCopie(buf, nom, maj) { try { const db = await idb(); db.transaction('f', 'readwrite').objectStore('f').put({ buf, nom, quand: Date.now(), maj }, 'base'); } catch (e) { } }
-const quandFr = t => new Date(t).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
-async function appliquerCopie() {
-  if (!copieRecue) return '';
-  const { buf, nom, maj } = copieRecue;
-  if (!E.nomFichier) { copieRecue = null; if ($('#zoneMdp').classList.contains('cache')) demanderMdp(buf, nom, Date.now(), maj); else enAttente = { buf, nom, quand: Date.now(), maj }; return 'Nouvelle copie reçue.'; }
-  if (!mdpBase) return '';
-  if (!['liste', 'fiche', 'concours', 'co_insc'].includes(E.vue)) return 'Nouvelle copie reçue : elle sera affichée au retour sur la liste ou une fiche.';
-  let clair;
-  try { clair = await dechiffrer(buf, mdpBase); } catch (e) { return 'Nouvelle copie reçue : verrouillez (🔒) et saisissez son mot de passe.'; }
-  const vue = E.vue, id = E.k >= 0 && E.lignes[E.k] ? E.lignes[E.k].id : null, an = E.annee, y = scrollY;
-  copieRecue = null;
-  ouvrirBase(clair, nom, Date.now()); E.maj = maj;
-  if (an !== E.annee && E.annees.includes(an)) { $('#selAnnee').value = an; choisirAnnee(an); }
-  const k = E.lignes.findIndex(r => r.id === id);
-  if (vue !== 'liste' && k >= 0) { if (vue === 'fiche') afficherFiche(k); else afficherConcours(k); } else scrollTo(0, y);
-  return 'Mis à jour : copie du PC du ' + quandFr(maj) + '.';
-}
-async function demanderCopie(force) {
-  const url = coGasUrl();
-  if (dansClaude() || !/^https:\/\/script\.google\.com\//.test(url) || !coMdp()) return 'Indiquez l’adresse et le mot de passe du script (menu ☰ › Adresse du script Google).';
-  if (copieRecue) return appliquerCopie();
-  if (!force && Date.now() < synchroPause) return '';   // mot de passe du script refuse : on n'insiste pas (le script bloque apres 8 echecs)
-  if (!force && Date.now() - synchroDerniere < 5000) return '';
-  synchroDerniere = Date.now();
-  try {
-    const m = await relire();
-    const j = await (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ mdp: coMdp(), action: 'base', depuis: (E.nomFichier ? E.maj : m && m.maj) || 0 }) })).json();
-    if (!j.ok) throw new Error(/aucune adresse/.test(j.erreur || '') ? 'le script Google n’est pas encore mis à jour' : j.erreur || 'erreur du script');
-    if (j.inchange) return 'Déjà à jour (copie du PC du ' + quandFr(j.maj) + ').';
-    const buf = Uint8Array.from(atob(j.contenu), x => x.charCodeAt(0)).buffer;
-    if (!estChiffre(buf)) throw new Error('le fichier reçu n’est pas une copie chiffrée');
-    const nom = 'GESTION DES ADHERENTS.chiffre';
-    await memoriserCopie(buf, nom, j.maj);
-    copieRecue = { buf, nom, maj: j.maj };
-    return appliquerCopie();
-  } catch (e) {
-    if (/mot de passe du script|suspendu/.test(e.message || '')) { synchroPause = Date.now() + 30 * 60 * 1000; return /suspendu/.test(e.message) ? 'Accès au script suspendu 30 minutes (trop d’essais).' : 'Le mot de passe du script enregistré sur ce téléphone est refusé : corrigez-le (menu ☰ › Adresse du script Google).'; }
-    return 'Mise à jour impossible : ' + (e.message || 'erreur') + '.';
-  }
-}
-function synchroBase(force) {
-  if (!synchroEnCours) synchroEnCours = demanderCopie(force).finally(() => { synchroEnCours = null; });
-  return synchroEnCours;
-}
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') synchroBase(); });
+/* ---------- Visualisation en consultation seule : plus de script Google, plus de mise a jour automatique.
+   Pour voir les modifications faites dans GESTION, l'utilisateur doit refaire une Sauvegarde sur le PC puis
+   choisir de nouveau le fichier ici (bouton « Changer de base de donnees »). */
 async function changerBase() {
   await oublier();
   location.reload();
@@ -1926,10 +1874,9 @@ document.addEventListener('change', e => { if (e.target.id === 'fichier' && e.ta
 (async () => {
   const m = await relire();
   if (m && m.buf) {
-    if (estChiffre(m.buf)) demanderMdp(m.buf, m.nom, m.quand, m.maj);
+    if (estChiffre(m.buf)) demanderMdp(m.buf, m.nom, m.quand);
     else { try { ouvrirBase(m.buf, m.nom, m.quand); } catch (e) { await oublier(); } }
   }
-  synchroBase(true);
 })();
 
 /* ---- oeil ouvert / ferme : afficher ou masquer tout champ de mot de passe ---- */
