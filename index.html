@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1560,7 +1560,7 @@ function coLienGmail(a, su, body) {
   const complet = base + '&body=' + encodeURIComponent(body);
   return complet.length <= 7000 ? { url: complet, tronque: false } : { url: base, tronque: true };
 }
-const coGasUrl = () => { try { return localStorage.getItem('co_gas') || ''; } catch (e) { return ''; } };
+const coGasUrl = () => '';   // Visualisation en consultation seule : plus aucun script Google, plus aucune requete reseau
 async function coBrouillonScript(a, objet, corps, bt, msg) {
   bt.disabled = true; msg.textContent = 'Création du brouillon…';
   try {
@@ -1721,7 +1721,7 @@ $('#btnMenu').onclick = ev => {
   ev.stopPropagation();
   if ($('#menuTel')) return fermerMenuTel();
   const m = document.createElement('div'); m.id = 'menuTel'; m.setAttribute('role', 'menu');
-  [['📁 Documents', 'btnDocs'], ['€ Validation virement', 'btnCompta'], ['📣 Appel de cotisation', 'btnMoisProch'], ['🔔 Relance cotisation', 'btnRelance'], ['🔎 Requête', 'btnRequete'], ['💶 Liste des paiements par chèque', null, () => ecranPaiementsCheques()], ['🔒 Portefeuille des chèques', null, () => ecranPortefeuilleMdp()], ['🏅 Concours d’Obéissance', 'btnConcoursOb'], ['🏃 Concours Agility-Hoopers', null, () => ecranCalAH(true)], ['⚙️ Adresse du script Google', null, () => ecranScriptGoogle()]].forEach(([t, id, fn]) => {
+  [['📁 Documents', 'btnDocs'], ['📣 Appel de cotisation', 'btnMoisProch'], ['🔔 Relance cotisation', 'btnRelance'], ['🔎 Requête', 'btnRequete'], ['🏅 Concours d’Obéissance', 'btnConcoursOb'], ['🏃 Concours Agility-Hoopers', null, () => ecranCalAH(true)]].forEach(([t, id, fn]) => {
     const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.textContent = t;
     b.onclick = () => { fermerMenuTel(); if (!E.lignes || !E.tout) return; if (fn) fn(); else $('#' + id).click(); };
     m.appendChild(b);
