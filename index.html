@@ -1004,32 +1004,24 @@ function brancherClasse(c) {
 }
 
 function afficherConcours(k) {
-  E.vue = 'concours'; E.k = k; E.inscr = null;
-  setTimeout(() => synchroBase(), 0);
+  // Visualisation : consultation seule. Les inscriptions et annulations ne se font plus que dans GESTION,
+  // sur le PC ; cet ecran affiche simplement, en vert, les concours deja enregistres pour ce chien.
+  E.vue = 'concours'; E.k = k;
   const r = E.lignes[k], t = i => txt(r, i).trim(), l = concoursDe(r);
   const dt = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? dateFr(v) : String(v || '');
   let h = `<div class="titre-fiche"><div class="nom">${esc((t(1) + ' ' + t(2)).trim())}</div><div class="chien">🐾 ${esc(t(14))}</div></div>
     <button class="btn" type="button" id="cRetour" style="width:100%;margin-bottom:10px;background:var(--clair);color:var(--bleu)">◄ Retour à la fiche</button>`;
   const estIns = c => /^inscrit(\(e\))?$/i.test(String(c.qualificatif || '').trim());
-  const att = lireInsc().filter(x => !x.annuler && x.cle === cleConcours(r) && !(E.concours || []).some(y => memeInsc(x, y)))
-    .map(x => ({ date: x.date, lieu: x.lieu, classe: x.classe, note: '', qualificatif: 'Inscrit(e)', attente: x }));
-  const tout = l.concat(att);
-  h += tout.length ? tout.map((c, ix) => {
+  h += l.length ? l.map(c => {
     const titre = `${esc(dt(c.date)) || 'Date non indiquée'}${c.classe ? ' — ' + esc(c.classe) : ''}`;
     const champs = [L('Lieu', c.lieu), L('Classe', c.classe), L('Note', c.note), L('Qualificatif', estIns(c) ? 'Inscrit(e)' : c.qualificatif)];
     if (!estIns(c)) return carte(titre, champs);
-    const an = annulationDe(r, c);
-    if (an) champs.push(`<div class="ligne" style="display:block"><span class="attente">${an.envoye ? 'annulation envoyée au PC, en attente' : 'annulation non encore envoyée au PC'}</span></div>`);
-    if (c.attente) champs.push(`<div class="ligne" style="display:block"><span class="attente">${c.attente.envoye ? 'envoyée au PC, en attente d’import' : 'non encore envoyée au PC'}</span></div>`);
-    champs.push('<div class="ligne" style="justify-content:center;font-weight:700;color:#1e5c1e">Ouvrir l’inscription ►</div>');
-    return `<div class="carte coInsc" data-i="${ix}" role="button" tabindex="0" style="background:#d9f2d9;border:1px solid #8fcf8f;cursor:pointer"><h2 style="background:#b7e4b7;color:#1e5c1e">${an ? 'ANNULATION DEMANDÉE' : 'INSCRIPTION'} — ${titre}</h2>${champs.join('')}</div>`;
+    return `<div class="carte" style="background:#d9f2d9;border:1px solid #8fcf8f"><h2 style="background:#b7e4b7;color:#1e5c1e">INSCRIPTION — ${titre}</h2>${champs.join('')}</div>`;
   }).join('')
     : '<div class="info">Aucun concours enregistré pour ce chien.</div>';
-  h = `<div class="info">${l.length} concours${att.length ? ' + ' + att.length + ' inscription(s) en attente' : ''}</div>` + h + blocInsc(r);
+  h = `<div class="info">${l.length} concours</div>` + h;
   $('#corps').innerHTML = h;
-  brancherInsc(k);
   $('#cRetour').onclick = () => afficherFiche(k);
-  document.querySelectorAll('.coInsc').forEach(e => e.onclick = () => coInscFiche(k, tout[+e.dataset.i]));
   majBarre(); scrollTo(0, 0);
 }
 
@@ -1721,7 +1713,7 @@ $('#btnMenu').onclick = ev => {
   ev.stopPropagation();
   if ($('#menuTel')) return fermerMenuTel();
   const m = document.createElement('div'); m.id = 'menuTel'; m.setAttribute('role', 'menu');
-  [['📁 Documents', 'btnDocs'], ['📣 Appel de cotisation', 'btnMoisProch'], ['🔔 Relance cotisation', 'btnRelance'], ['🔎 Requête', 'btnRequete'], ['🏅 Concours d’Obéissance', 'btnConcoursOb'], ['🏃 Concours Agility-Hoopers', null, () => ecranCalAH(true)]].forEach(([t, id, fn]) => {
+  [['📁 Documents', 'btnDocs'], ['📣 Appel de cotisation', 'btnMoisProch'], ['🔔 Relance cotisation', 'btnRelance'], ['🔎 Requête', 'btnRequete']].forEach(([t, id, fn]) => {
     const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.textContent = t;
     b.onclick = () => { fermerMenuTel(); if (!E.lignes || !E.tout) return; if (fn) fn(); else $('#' + id).click(); };
     m.appendChild(b);
